@@ -92,7 +92,7 @@ investigación automática o se supera el límite (60 segundos por defecto,
 configurable con `AGENT_INVESTIGATION_TIMEOUT_SECONDS`), el ticket se conserva y
 se envía al tutor para revisión manual.
 
-## 3. Archivos del backend que aparecen en la captura
+## 3. Archivos del backend 
 
 | Archivo | Qué hace y para qué está |
 |---|---|
