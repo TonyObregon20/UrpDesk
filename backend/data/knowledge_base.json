@@ -1,0 +1,32 @@
+[
+  {
+    "id": "KB-HW-001",
+    "title": "Computadora de laboratorio no enciende",
+    "keywords": ["pc", "computadora", "enciende", "energia", "encendido", "cable"],
+    "content": "Verificar si otras PCs del salón funcionan y si el monitor muestra señal. No abrir el equipo ni manipular cableado interno; solicitar revisión presencial."
+  },
+  {
+    "id": "KB-HW-002",
+    "title": "Mouse, teclado o periférico USB no responde",
+    "keywords": ["mouse", "raton", "ratón", "puntero", "cursor", "teclado", "periferico", "periférico", "usb", "receptor", "inalambrico", "inalámbrico", "bateria", "batería"],
+    "content": "Si el mouse o teclado tiene cable, verifica que el conector esté firme y prueba otro puerto USB disponible. Si es inalámbrico, revisa que esté encendido, que la batería tenga carga y que el receptor USB esté conectado. Prueba el periférico en otra PC o prueba otro periférico en esa PC. No fuerces conectores ni abras el equipo. Si sigue sin responder, solicita revisión presencial."
+  },
+  {
+    "id": "KB-HW-003",
+    "title": "Monitor sin imagen",
+    "keywords": ["monitor", "pantalla", "imagen", "sin señal", "cable hdmi", "displayport", "video"],
+    "content": "Comprueba que el monitor esté encendido, selecciona la entrada correcta y verifica externamente que el cable de video esté firme en ambos extremos. Si es posible, prueba otro cable disponible. No abras el monitor ni manipules conexiones internas; si continúa sin imagen, solicita revisión presencial."
+  },
+  {
+    "id": "KB-SW-001",
+    "title": "Aplicación de laboratorio no abre",
+    "keywords": ["programa", "aplicacion", "software", "abre", "simulador", "licencia"],
+    "content": "Registrar el nombre de la aplicación, equipo y mensaje de error. Probar nuevamente una vez y adjuntar el texto del error. La reinstalación debe realizarla personal autorizado."
+  },
+  {
+    "id": "KB-NET-001",
+    "title": "Problemas de conexión en laboratorio",
+    "keywords": ["red", "internet", "wifi", "conexion", "varias", "equipos"],
+    "content": "Confirmar si el problema afecta a una o varias PCs y registrar el salón. Un reporte que afecte varios equipos debe revisarse con prioridad crítica por el tutor."
+  }
+]

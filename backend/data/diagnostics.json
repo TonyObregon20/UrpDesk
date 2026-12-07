@@ -1,0 +1,9 @@
+[
+  {
+    "salon": "B-204",
+    "codigo_pc": "PC-08",
+    "estado": "REPORTE_PREVIO",
+    "keywords": ["aplicacion", "software", "cierre", "cierra", "inesperado"],
+    "resumen": "Existe un reporte simulado de cierre inesperado de aplicación en este equipo."
+  }
+]
