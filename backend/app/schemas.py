@@ -133,6 +133,10 @@ class InternUpdate(BaseModel):
     escalar: bool = False
 
 
+class TutorEscalationResolution(BaseModel):
+    nota: str = Field(min_length=3, max_length=1500)
+
+
 class ResolutionFeedback(BaseModel):
     solucionado: bool
 
@@ -211,3 +215,4 @@ class EventView(BaseModel):
 
 class TutorReviewView(TicketView):
     analisis: dict[str, Any]
+    nota_escalamiento: str | None = None

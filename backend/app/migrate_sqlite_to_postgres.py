@@ -4,7 +4,16 @@ from pathlib import Path
 
 from backend.app.config import ROOT_DIR, get_settings
 from backend.app.database import Database
+from backend.app.time_utils import timestamp_in_peru
 
+
+TIMESTAMP_COLUMNS = {
+    "users": {"creado_en"},
+    "tickets": {"creado_en", "actualizado_en"},
+    "ticket_events": {"creado_en"},
+    "sessions": {"creado_en", "expires_at"},
+    "notifications": {"creado_en", "leido_en"},
+}
 
 TABLE_COLUMNS = {
     "users": (
@@ -132,6 +141,8 @@ def _row_values(
             raise RuntimeError(
                 f"Falta la columna requerida {table}.{column} en SQLite."
             )
+        if column in TIMESTAMP_COLUMNS[table] and value is not None:
+            value = timestamp_in_peru(value)
         values.append(value)
     return tuple(values)
 

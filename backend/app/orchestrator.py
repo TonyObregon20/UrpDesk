@@ -1,7 +1,6 @@
 import asyncio
 import json
 import uuid
-from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any
 
@@ -22,6 +21,7 @@ from backend.app.schemas import (
     TicketCreate,
     TicketStatus,
 )
+from backend.app.time_utils import now_in_peru_iso
 
 
 class TicketOrchestrator:
@@ -41,7 +41,7 @@ class TicketOrchestrator:
 
     @staticmethod
     def now() -> str:
-        return datetime.now(timezone.utc).isoformat()
+        return now_in_peru_iso()
 
     def _event(
         self, connection, ticket_id: str, kind: str, actor: str, detail: dict
@@ -538,6 +538,11 @@ class TicketOrchestrator:
         ticket = self.get_ticket(ticket_id)
         if ticket["estado"] != TicketStatus.PENDIENTE_APROBACION_TUTOR.value:
             raise ValueError("El ticket no está pendiente de aprobación del tutor.")
+        if self.intern_escalation_note(ticket_id) is not None:
+            raise ValueError(
+                "El practicante escaló este ticket; el tutor debe resolverlo "
+                "sin reasignarlo."
+            )
         if approve:
             with self.database.connect() as connection:
                 intern = connection.execute(
@@ -601,6 +606,54 @@ class TicketOrchestrator:
                 )
         return self.get_ticket(ticket_id)
 
+    def intern_escalation_note(self, ticket_id: str) -> str | None:
+        ticket = self.get_ticket(ticket_id)
+        if ticket["estado"] != TicketStatus.PENDIENTE_APROBACION_TUTOR.value:
+            return None
+        with self.database.connect() as connection:
+            row = connection.execute(
+                """
+                SELECT tipo, detalle_json FROM ticket_events
+                WHERE ticket_id=? ORDER BY event_id DESC LIMIT 1
+                """,
+                (ticket_id,),
+            ).fetchone()
+        if row is None or row["tipo"] != "TAREA_ESCALADA":
+            return None
+        detail = self.database.decode(row["detalle_json"])
+        return detail.get("nota")
+
+    def resolve_intern_escalation(
+        self, ticket_id: str, tutor_id: str, note: str
+    ) -> dict:
+        ticket = self.get_ticket(ticket_id)
+        if ticket["estado"] != TicketStatus.PENDIENTE_APROBACION_TUTOR.value:
+            raise ValueError("El ticket no está pendiente de revisión del tutor.")
+        intern_note = self.intern_escalation_note(ticket_id)
+        if intern_note is None:
+            raise ValueError("El ticket no fue escalado por un practicante.")
+        response = "El tutor revisó el caso escalado y cerró el ticket como resuelto."
+        with self.database.connect() as connection:
+            connection.execute(
+                """
+                UPDATE tickets SET estado=?, motivo_revision=NULL,
+                    requiere_atencion_presencial=0, respuesta=?, actualizado_en=?
+                WHERE ticket_id=?
+                """,
+                (TicketStatus.RESUELTO.value, response, self.now(), ticket_id),
+            )
+            self._event(
+                connection,
+                ticket_id,
+                "TUTOR_RESOLVIO_ESCALAMIENTO",
+                tutor_id,
+                {"nota": note, "nota_practicante": intern_note},
+            )
+            self._notify_student(
+                connection, ticket_id, "Ticket resuelto", response
+            )
+        return self.get_ticket(ticket_id)
+
     def intern_tasks(self, intern_id: str) -> list[dict]:
         with self.database.connect() as connection:
             rows = connection.execute(
@@ -662,22 +715,28 @@ class TicketOrchestrator:
         }:
             raise ValueError("La tarea no está pendiente ni en atención.")
         state = (
-            TicketStatus.ESCALADO
+            TicketStatus.PENDIENTE_APROBACION_TUTOR
             if escalate
             else TicketStatus.RESUELTO
         )
         response = (
-            "El practicante registró la atención y escaló el caso para seguimiento."
+            "El practicante no pudo resolverlo y devolvió el ticket al tutor."
             if escalate
             else "La atención del practicante se registró como resuelta."
+        )
+        review_reason = (
+            "El practicante escaló la atención y requiere que el tutor resuelva el caso."
+            if escalate
+            else None
         )
         with self.database.connect() as connection:
             connection.execute(
                 """
-                UPDATE tickets SET estado=?, respuesta=?, actualizado_en=?
+                UPDATE tickets SET estado=?, motivo_revision=?, respuesta=?,
+                    actualizado_en=?
                 WHERE ticket_id=?
                 """,
-                (state.value, response, self.now(), ticket_id),
+                (state.value, review_reason, response, self.now(), ticket_id),
             )
             self._event(
                 connection,
@@ -695,8 +754,9 @@ class TicketOrchestrator:
             self._notify_tutors(
                 connection,
                 ticket_id,
-                "Tarea de practicante actualizada",
-                f"El ticket {ticket_id} fue actualizado por el practicante.",
+                "Ticket escalado por practicante",
+                f"El practicante no pudo resolver el ticket {ticket_id}; "
+                "requiere revisión y cierre del tutor.",
             )
         return self.get_ticket(ticket_id)
 

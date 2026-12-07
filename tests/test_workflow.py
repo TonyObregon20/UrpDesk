@@ -1,6 +1,6 @@
 import asyncio
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -19,6 +19,7 @@ from backend.app.schemas import (
     TicketClassification,
     WebSource,
 )
+from backend.app.time_utils import now_in_peru
 
 
 class FakeLanguageModel:
@@ -762,7 +763,10 @@ def test_tutor_can_reset_passwords_deactivate_users_and_export_reports(tmp_path)
     try:
         connection.execute(
             "UPDATE sessions SET expires_at=? WHERE user_id=?",
-            ((datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(), student["id"]),
+            (
+                (now_in_peru() - timedelta(minutes=1)).isoformat(),
+                student["id"],
+            ),
         )
         connection.commit()
     finally:
@@ -978,3 +982,127 @@ def test_dangerous_physical_damage_requires_tutor_even_if_ai_suggests_steps(tmp_
     assert response.json()["estado"] == "PENDIENTE_APROBACION_TUTOR"
     assert response.json()["requiere_atencion_presencial"] is True
     assert "falla física" in response.json()["motivo_revision"]
+
+
+def test_report_includes_tickets_on_selected_local_date(tmp_path):
+    client = build_client(tmp_path)
+    ticket = client.post(
+        "/tickets",
+        headers=auth("student-demo-token"),
+        json={
+            "solicitante_id": "STU-DEMO",
+            "asunto": "Ticket creado al final del día local",
+            "descripcion": "Prueba de filtro de fecha en zona horaria local.",
+        },
+    ).json()
+    assert ticket["creado_en"].endswith("-05:00")
+    database = client.app.state.orchestrator.database
+    with database.connect() as connection:
+        connection.execute(
+            "UPDATE tickets SET creado_en=?, actualizado_en=? WHERE ticket_id=?",
+            (
+                "2026-12-07T02:04:19.316738+00:00",
+                "2026-12-07T02:04:19.316738+00:00",
+                ticket["ticket_id"],
+            ),
+        )
+        connection.execute(
+            "UPDATE ticket_events SET creado_en=? WHERE ticket_id=?",
+            ("2026-12-07T02:04:19.316738+00:00", ticket["ticket_id"]),
+        )
+
+    Database(str(tmp_path / "test.db"))
+    with database.connect() as connection:
+        normalized_ticket = connection.execute(
+            "SELECT creado_en FROM tickets WHERE ticket_id=?",
+            (ticket["ticket_id"],),
+        ).fetchone()
+        normalized_event = connection.execute(
+            "SELECT creado_en FROM ticket_events WHERE ticket_id=? LIMIT 1",
+            (ticket["ticket_id"],),
+        ).fetchone()
+    assert normalized_ticket["creado_en"] == "2026-12-06T21:04:19.316738-05:00"
+    assert normalized_event["creado_en"] == "2026-12-06T21:04:19.316738-05:00"
+
+    report = client.get(
+        "/reports/tickets.csv?desde=2026-12-06&hasta=2026-12-06",
+        headers=auth("tutor-demo-token"),
+    )
+    assert report.status_code == 200
+    assert ticket["ticket_id"] in report.text
+
+
+def test_intern_escalation_returns_to_tutor_for_final_resolution(tmp_path):
+    client = build_client(tmp_path)
+    ticket = client.post(
+        "/tickets",
+        headers=auth("student-demo-token"),
+        json={
+            "solicitante_id": "STU-DEMO",
+            "asunto": "Equipo sigue sin funcionar",
+            "descripcion": "El equipo no enciende y requiere una revisión.",
+        },
+    ).json()
+    ticket_id = ticket["ticket_id"]
+    feedback = client.post(
+        f"/tickets/{ticket_id}/feedback",
+        headers=auth("student-demo-token"),
+        json={"solucionado": False},
+    )
+    assert feedback.status_code == 200
+    assigned = client.post(
+        f"/tickets/{ticket_id}/tutor-decision",
+        headers=auth("tutor-demo-token"),
+        json={"aprobar_visita": True, "practicante_id": "PRAC-018"},
+    )
+    assert assigned.status_code == 200
+
+    escalated = client.post(
+        f"/intern/tasks/{ticket_id}/complete",
+        headers=auth("intern-018-demo-token"),
+        json={"nota": "No se pudo reparar durante la atención.", "escalar": True},
+    )
+    assert escalated.status_code == 200
+    assert escalated.json()["estado"] == "PENDIENTE_APROBACION_TUTOR"
+    assert escalated.json()["asignado_a"] == "PRAC-018"
+    assert ticket_id not in [
+        task["ticket_id"]
+        for task in client.get(
+            "/intern/tasks", headers=auth("intern-018-demo-token")
+        ).json()
+    ]
+
+    pending = client.get(
+        "/tutors/pending", headers=auth("tutor-demo-token")
+    ).json()
+    review = next(item for item in pending if item["ticket_id"] == ticket_id)
+    assert review["nota_escalamiento"] == "No se pudo reparar durante la atención."
+    reassignment = client.post(
+        f"/tickets/{ticket_id}/tutor-decision",
+        headers=auth("tutor-demo-token"),
+        json={"aprobar_visita": True, "practicante_id": "PRAC-019"},
+    )
+    assert reassignment.status_code == 409
+
+    resolved = client.post(
+        f"/tickets/{ticket_id}/tutor-resolve-escalation",
+        headers=auth("tutor-demo-token"),
+        json={"nota": "Se corrigió la conexión eléctrica del equipo."},
+    )
+    assert resolved.status_code == 200
+    assert resolved.json()["estado"] == "RESUELTO"
+    assert resolved.json()["asignado_a"] == "PRAC-018"
+    report = client.get(
+        "/reports/tickets.csv?estado=RESUELTO",
+        headers=auth("tutor-demo-token"),
+    )
+    assert ticket_id in report.text
+    assert "Cierre por tutor tras escalamiento" in report.text
+    assert "Se corrigió la conexión eléctrica del equipo." in report.text
+    events = client.get(
+        f"/tickets/{ticket_id}/events", headers=auth("tutor-demo-token")
+    ).json()
+    assert any(event["tipo"] == "TUTOR_RESOLVIO_ESCALAMIENTO" for event in events)
+    assert all(item["ticket_id"] != ticket_id for item in client.get(
+        "/tutors/pending", headers=auth("tutor-demo-token")
+    ).json())

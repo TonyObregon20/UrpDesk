@@ -47,7 +47,7 @@ function InternTaskCard({ ticket, csrfToken, onRefresh, showToast }) {
       );
       showToast(
         escalar
-          ? "Caso escalado para seguimiento."
+          ? "Caso devuelto al tutor para revisión y resolución."
           : "Tarea marcada como resuelta.",
       );
       await onRefresh();

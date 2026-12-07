@@ -1,13 +1,13 @@
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from backend.app.config import Settings
 from backend.app.database import Database
+from backend.app.time_utils import now_in_peru_iso
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -63,7 +63,7 @@ def actor_dependency(settings: Settings, database: Database):
                     WHERE sessions.token_hash=? AND users.activo=1
                         AND sessions.expires_at>?
                     """,
-                    (token_hash, datetime.now(timezone.utc).isoformat()),
+                    (token_hash, now_in_peru_iso()),
                 ).fetchone()
             if row is None:
                 raise HTTPException(status_code=401, detail="Token inválido.")

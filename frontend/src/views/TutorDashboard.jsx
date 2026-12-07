@@ -9,10 +9,12 @@ import {
 } from "../components.jsx";
 import WebSources from "../components/WebSources.jsx";
 
-function TutorTicketCard({ ticket, interns, onDecision, busy }) {
+function TutorTicketCard({ ticket, interns, onDecision, onResolve, busy }) {
   const [internId, setInternId] = useState(interns[0]?.id || "");
   const [priority, setPriority] = useState("");
   const [comment, setComment] = useState("");
+  const [resolutionNote, setResolutionNote] = useState("");
+  const escalatedByIntern = Boolean(ticket.nota_escalamiento);
   const articles = ticket.analisis?.documentacion?.articulos || [];
   const proposal = ticket.analisis?.propuesta_resolutor;
   const steps = proposal?.pasos_remotos || [];
@@ -98,77 +100,106 @@ function TutorTicketCard({ ticket, interns, onDecision, busy }) {
         />
       </div>
       <div className="ticket-form approval-controls">
-        <div className="form-row">
-          <div className="form-field">
-            <label htmlFor={`intern-${ticket.ticket_id}`}>
-              Asignar practicante
-            </label>
-            <select
-              id={`intern-${ticket.ticket_id}`}
-              value={internId}
-              onChange={(event) => setInternId(event.target.value)}
-              disabled={!interns.length || busy}
-            >
-              {interns.length ? (
-                interns.map((intern) => (
-                  <option key={intern.id} value={intern.id}>
-                    {intern.nombre}
+        {escalatedByIntern ? (
+          <>
+            <div className="analysis-box">
+              <h4>Nota del practicante</h4>
+              <p>{ticket.nota_escalamiento}</p>
+            </div>
+            <div className="form-field">
+              <label htmlFor={`resolution-${ticket.ticket_id}`}>
+                Resolución del tutor
+              </label>
+              <textarea
+                id={`resolution-${ticket.ticket_id}`}
+                minLength={3}
+                maxLength={1500}
+                placeholder="Describe cómo resolviste el caso."
+                value={resolutionNote}
+                onChange={(event) => setResolutionNote(event.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="ticket-actions">
+              <button
+                className="button button-primary button-small"
+                type="button"
+                disabled={busy || resolutionNote.trim().length < 3}
+                onClick={() =>
+                  onResolve(ticket.ticket_id, resolutionNote.trim())
+                }
+              >
+                Cerrar como resuelto
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="form-row">
+              <div className="form-field">
+                <label htmlFor={`intern-${ticket.ticket_id}`}>
+                  Asignar practicante
+                </label>
+                <select
+                  id={`intern-${ticket.ticket_id}`}
+                  value={internId}
+                  onChange={(event) => setInternId(event.target.value)}
+                  disabled={!interns.length || busy}
+                >
+                  {interns.length ? (
+                    interns.map((intern) => (
+                      <option key={intern.id} value={intern.id}>
+                        {intern.nombre}
+                      </option>
+                    ))
+                  ) : (
+                    <option value="">Primero registra un practicante</option>
+                  )}
+                </select>
+              </div>
+              <div className="form-field">
+                <label htmlFor={`priority-${ticket.ticket_id}`}>
+                  Ajustar prioridad (opcional)
+                </label>
+                <select
+                  id={`priority-${ticket.ticket_id}`}
+                  value={priority}
+                  onChange={(event) => setPriority(event.target.value)}
+                  disabled={busy}
+                >
+                  <option value="">
+                    Mantener {ticket.prioridad || "sin definir"}
                   </option>
-                ))
-              ) : (
-                <option value="">Primero registra un practicante</option>
-              )}
-            </select>
-          </div>
-          <div className="form-field">
-            <label htmlFor={`priority-${ticket.ticket_id}`}>
-              Ajustar prioridad (opcional)
-            </label>
-            <select
-              id={`priority-${ticket.ticket_id}`}
-              value={priority}
-              onChange={(event) => setPriority(event.target.value)}
-              disabled={busy}
-            >
-              <option value="">
-                Mantener {ticket.prioridad || "sin definir"}
-              </option>
-              <option value="CRITICA">CRÍTICA</option>
-              <option value="ALTA">ALTA</option>
-              <option value="BAJA">BAJA</option>
-            </select>
-          </div>
-        </div>
-        <div className="form-field">
-          <label htmlFor={`comment-${ticket.ticket_id}`}>Comentario</label>
-          <input
-            id={`comment-${ticket.ticket_id}`}
-            className="decision-comment"
-            maxLength={500}
-            placeholder="Comentario para la trazabilidad"
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            disabled={busy}
-          />
-        </div>
-        <div className="ticket-actions">
-          <button
-            className="button button-danger button-small"
-            type="button"
-            disabled={busy}
-            onClick={() => submit(false)}
-          >
-            Rechazar y escalar
-          </button>
-          <button
-            className="button button-primary button-small"
-            type="button"
-            disabled={!interns.length || busy}
-            onClick={() => submit(true)}
-          >
-            Aprobar y asignar
-          </button>
-        </div>
+                  <option value="CRITICA">CRÍTICA</option>
+                  <option value="ALTA">ALTA</option>
+                  <option value="BAJA">BAJA</option>
+                </select>
+              </div>
+            </div>
+            <div className="form-field">
+              <label htmlFor={`comment-${ticket.ticket_id}`}>Comentario</label>
+              <input
+                id={`comment-${ticket.ticket_id}`}
+                className="decision-comment"
+                maxLength={500}
+                placeholder="Comentario para la trazabilidad"
+                value={comment}
+                onChange={(event) => setComment(event.target.value)}
+                disabled={busy}
+              />
+            </div>
+            <div className="ticket-actions">
+              <button
+                className="button button-primary button-small"
+                type="button"
+                disabled={!interns.length || busy}
+                onClick={() => submit(true)}
+              >
+                Aprobar y asignar
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </article>
   );
@@ -214,11 +245,24 @@ export default function TutorDashboard({
         { method: "POST", body: JSON.stringify(request) },
         csrfToken,
       );
-      showToast(
-        request.aprobar_visita
-          ? "Visita aprobada y tarea asignada."
-          : "Visita rechazada y ticket escalado.",
+      showToast("Visita aprobada y tarea asignada.");
+      await refresh();
+    } catch (error) {
+      showToast(error.message, true);
+    } finally {
+      setBusyTicket(null);
+    }
+  }
+
+  async function resolveEscalatedTicket(ticketId, nota) {
+    setBusyTicket(ticketId);
+    try {
+      await api(
+        `/tickets/${encodeURIComponent(ticketId)}/tutor-resolve-escalation`,
+        { method: "POST", body: JSON.stringify({ nota }) },
+        csrfToken,
       );
+      showToast("Ticket cerrado como resuelto.");
       await refresh();
     } catch (error) {
       showToast(error.message, true);
@@ -294,12 +338,13 @@ export default function TutorDashboard({
               interns={interns}
               busy={busyTicket === ticket.ticket_id}
               onDecision={submitDecision}
+              onResolve={resolveEscalatedTicket}
             />
           ))
         ) : (
           <EmptyState
             title="Todo al día"
-            message="No hay tickets esperando aprobación."
+            message="No hay tickets esperando revisión."
           />
         )}
       </div>

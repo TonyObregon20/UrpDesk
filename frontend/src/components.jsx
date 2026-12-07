@@ -1,6 +1,6 @@
 import { useState } from "react";
 import logo from "../assets/urp-logo.jpg";
-import { roleSettings } from "./api.js";
+import { formatDate, roleSettings } from "./api.js";
 
 export function LoadingScreen() {
   return (
@@ -263,7 +263,7 @@ function NotificationPanel({
               <strong>{item.title}</strong>
               <span>{item.message}</span>
               <small>
-                {new Date(item.creado_en).toLocaleString("es-PE")}
+                {formatDate(item.creado_en)}
                 {!item.leido_en && " · Marcar como leída"}
               </small>
             </button>

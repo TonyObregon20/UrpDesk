@@ -23,6 +23,9 @@ cp .env.example .env
 Edita `.env` y configura `GEMINI_API_KEY`. Para desarrollo local puedes usar
 SQLite asignando `DATABASE_URL=./support.db`. Si prefieres PostgreSQL, configura
 `DATABASE_URL` con la conexión a una base existente.
+Las marcas de tiempo se almacenan y muestran en la zona horaria de Perú
+(`America/Lima`); al iniciar, los timestamps existentes en UTC se convierten
+manteniendo el mismo instante.
 
 Inicia FastAPI desde la raíz del proyecto:
 
@@ -109,3 +112,5 @@ se envía al tutor para revisión manual.
 
 `__pycache__/` también puede aparecer en esa carpeta: contiene archivos
 temporales generados por Python y no es código fuente que haya que editar.
+
+

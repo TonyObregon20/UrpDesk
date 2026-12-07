@@ -3,6 +3,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from backend.app.time_utils import timestamp_in_peru
+
 
 class DatabaseConnection:
     def __init__(self, connection, dialect: str):
@@ -174,6 +176,38 @@ class Database:
                 connection.execute(
                     "UPDATE sessions SET expires_at=creado_en WHERE expires_at IS NULL"
                 )
+        self._migrate_timestamps_to_peru()
+
+    def _migrate_timestamps_to_peru(self) -> None:
+        timestamp_columns = {
+            "tickets": ("ticket_id", ("creado_en", "actualizado_en")),
+            "ticket_events": ("event_id", ("creado_en",)),
+            "users": ("user_id", ("creado_en",)),
+            "sessions": ("token_hash", ("creado_en", "expires_at")),
+            "notifications": ("notification_id", ("creado_en", "leido_en")),
+        }
+        with self.connect() as connection:
+            for table, (primary_key, columns) in timestamp_columns.items():
+                selected_columns = ", ".join((primary_key, *columns))
+                rows = connection.execute(
+                    f"SELECT {selected_columns} FROM {table}"
+                ).fetchall()
+                for row in rows:
+                    updates = {}
+                    for column in columns:
+                        value = row[column]
+                        if value is not None:
+                            normalized = timestamp_in_peru(value)
+                            if normalized != value:
+                                updates[column] = normalized
+                    if updates:
+                        set_clause = ", ".join(
+                            f"{column}=?" for column in updates
+                        )
+                        connection.execute(
+                            f"UPDATE {table} SET {set_clause} WHERE {primary_key}=?",
+                            (*updates.values(), row[primary_key]),
+                        )
 
     def _columns(self, connection: DatabaseConnection, table: str) -> set[str]:
         if self.dialect == "sqlite":

@@ -52,5 +52,7 @@ export const roleSettings = {
 };
 
 export function formatDate(value) {
-  return new Date(value).toLocaleString("es-PE");
+  return new Date(value).toLocaleString("es-PE", {
+    timeZone: "America/Lima",
+  });
 }

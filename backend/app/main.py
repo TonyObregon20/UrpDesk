@@ -4,7 +4,7 @@ import io
 import json
 import secrets
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -41,10 +41,12 @@ from backend.app.schemas import (
     TicketCreate,
     TicketView,
     TutorDecision,
+    TutorEscalationResolution,
     TutorReviewView,
     UserCreate,
     UserStatusUpdate,
 )
+from backend.app.time_utils import PERU_TIMEZONE, now_in_peru, now_in_peru_iso
 
 
 def create_app(
@@ -112,7 +114,7 @@ def create_app(
 
     @app.post("/auth/login")
     async def login(request: LoginRequest, response: Response):
-        now = datetime.now(timezone.utc)
+        now = now_in_peru()
         with database.connect() as connection:
             connection.execute(
                 "DELETE FROM sessions WHERE expires_at<=?", (now.isoformat(),)
@@ -265,7 +267,7 @@ def create_app(
                         request.role,
                         password_hash,
                         salt,
-                        datetime.now(timezone.utc).isoformat(),
+                        now_in_peru_iso(),
                     ),
                 )
         except database.integrity_errors as exc:
@@ -458,6 +460,25 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
 
+    @app.post(
+        "/tickets/{ticket_id}/tutor-resolve-escalation",
+        response_model=TicketView,
+    )
+    async def resolve_escalated_ticket(
+        ticket_id: str,
+        resolution: TutorEscalationResolution,
+        actor: Actor = Depends(get_actor),
+    ):
+        require_role(actor, "tutor")
+        try:
+            return orchestrator.resolve_intern_escalation(
+                ticket_id, actor.actor_id, resolution.nota
+            )
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Ticket no encontrado.")
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
     @app.get("/intern/tasks", response_model=list[TicketView])
     async def intern_tasks(actor: Actor = Depends(get_actor)):
         require_role(actor, "intern")
@@ -510,6 +531,9 @@ def create_app(
             {
                 **orchestrator.get_ticket(row["ticket_id"]),
                 "analisis": orchestrator.get_analysis(row["ticket_id"]),
+                "nota_escalamiento": orchestrator.intern_escalation_note(
+                    row["ticket_id"]
+                ),
             }
             for row in rows
         ]
@@ -562,7 +586,7 @@ def create_app(
                 WHERE notification_id=? AND user_id=? AND leido_en IS NULL
                 """,
                 (
-                    datetime.now(timezone.utc).isoformat(),
+                    now_in_peru_iso(),
                     notification_id,
                     actor.actor_id,
                 ),
@@ -610,10 +634,14 @@ def create_app(
         parameters: list[str] = []
         if desde:
             conditions.append("t.creado_en>=?")
-            parameters.append(desde.isoformat())
+            start = datetime.combine(desde, time.min, PERU_TIMEZONE)
+            parameters.append(start.isoformat())
         if hasta:
             conditions.append("t.creado_en<?")
-            parameters.append((hasta + timedelta(days=1)).isoformat())
+            end = datetime.combine(
+                hasta + timedelta(days=1), time.min, PERU_TIMEZONE
+            )
+            parameters.append(end.isoformat())
         if estado:
             conditions.append("t.estado=?")
             parameters.append(estado)
@@ -636,7 +664,8 @@ def create_app(
                     FROM ticket_events AS candidate
                     WHERE candidate.ticket_id=t.ticket_id
                         AND candidate.tipo IN (
-                            'SOLUCION_CONFIRMADA', 'TAREA_COMPLETADA'
+                            'SOLUCION_CONFIRMADA', 'TAREA_COMPLETADA',
+                            'TUTOR_RESOLVIO_ESCALAMIENTO'
                         )
                 )
         """
@@ -695,6 +724,8 @@ def create_app(
                 resolution_mode = "Remoto con instrucciones"
             elif row["tipo_resolucion"] == "TAREA_COMPLETADA":
                 resolution_mode = "Atención por practicante"
+            elif row["tipo_resolucion"] == "TUTOR_RESOLVIO_ESCALAMIENTO":
+                resolution_mode = "Cierre por tutor tras escalamiento"
             else:
                 resolution_mode = "Sin resolución registrada"
             if origen == "local" and not has_local_source:
@@ -812,7 +843,7 @@ def _ensure_bootstrap_tutor(database: Database, settings: Settings) -> None:
                     initial_tutor.nombre,
                     password_hash,
                     salt,
-                    datetime.now(timezone.utc).isoformat(),
+                    now_in_peru_iso(),
                 ),
             )
         except database.integrity_errors as exc:
